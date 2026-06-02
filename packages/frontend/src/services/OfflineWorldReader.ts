@@ -1194,14 +1194,13 @@ export class OfflineWorldReader {
       const records = dataTag['PortalRecords'] as Array<Record<string, unknown>> | undefined;
       if (!records || !Array.isArray(records)) return;
 
-      for (let i = 0; i < records.length; i++) {
-        const record = records[i];
+      for (const record of records) {
         const dimId = (record['DimId'] as number) ?? 0;
         const tpX = (record['TpX'] as number) ?? 0;
         const tpY = (record['TpY'] as number) ?? 0;
         const tpZ = (record['TpZ'] as number) ?? 0;
 
-        const portalId = `portal_record_${i}_${tpX}_${tpY}_${tpZ}_${dimId}`;
+        const portalId = `portal_record_${tpX}_${tpY}_${tpZ}_${dimId}`;
         if (!markers.some(m => m.id === portalId)) {
           markers.push({
             id: portalId,
@@ -1222,7 +1221,7 @@ export class OfflineWorldReader {
   private extractBannerMarkers(data: Uint8Array, chunkX: number, chunkZ: number, dimension: number, markers: MapMarker[]): void {
     // Banners have id == "Banner" in their block entity NBT
     const text = this.textDecoder.decode(data);
-    if (!text.includes('Banner')) return;
+    if (!text.toLowerCase().includes('banner')) return;
 
     try {
       if (data.length < 3 || data[0] !== 10) return;
@@ -1276,20 +1275,31 @@ export class OfflineWorldReader {
         }
       }
 
-      if (id === 'Banner' && customName) {
-        markers.push({
-          id: `banner_${bx}_${by}_${bz}_${dimension}`,
-          x: bx,
-          y: by,
-          z: bz,
-          dimension,
-          type: 'banner',
-          label: customName,
-        });
+      if (this.isBannerBlockEntityId(id)) {
+        const markerId = `banner_${bx}_${by}_${bz}_${dimension}`;
+        if (!markers.some(m => m.id === markerId)) {
+          markers.push({
+            id: markerId,
+            x: bx,
+            y: by,
+            z: bz,
+            dimension,
+            type: 'banner',
+            label: customName ?? 'Banner',
+          });
+        }
       }
     } catch {
       // Parse error — ignore
     }
+  }
+
+  private isBannerBlockEntityId(id: string): boolean {
+    const normalized = id.toLowerCase();
+    return normalized === 'banner'
+      || normalized === 'minecraft:banner'
+      || normalized === 'minecraft:standing_banner'
+      || normalized === 'minecraft:wall_banner';
   }
 
   getWorldInfo(): WorldInfo | null {
