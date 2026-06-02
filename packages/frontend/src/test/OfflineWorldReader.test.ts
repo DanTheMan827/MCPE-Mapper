@@ -83,6 +83,41 @@ function keyToHex(key: Uint8Array): string {
     .join('');
 }
 
+function buildBannerBlockEntityNBT(
+  id: string,
+  x: number,
+  y: number,
+  z: number,
+  customName?: string
+): Uint8Array {
+  const encoder = new TextEncoder();
+  const bytes: number[] = [0x0A, 0x00, 0x00];
+
+  const pushIntTag = (name: string, value: number): void => {
+    const nameBytes = encoder.encode(name);
+    bytes.push(0x03, nameBytes.length & 0xff, (nameBytes.length >> 8) & 0xff, ...nameBytes);
+    bytes.push(value & 0xff, (value >> 8) & 0xff, (value >> 16) & 0xff, (value >> 24) & 0xff);
+  };
+
+  const pushStringTag = (name: string, value: string): void => {
+    const nameBytes = encoder.encode(name);
+    const valueBytes = encoder.encode(value);
+    bytes.push(0x08, nameBytes.length & 0xff, (nameBytes.length >> 8) & 0xff, ...nameBytes);
+    bytes.push(valueBytes.length & 0xff, (valueBytes.length >> 8) & 0xff, ...valueBytes);
+  };
+
+  pushStringTag('id', id);
+  pushIntTag('x', x);
+  pushIntTag('y', y);
+  pushIntTag('z', z);
+  if (customName !== undefined) {
+    pushStringTag('CustomName', customName);
+  }
+  bytes.push(0x00);
+
+  return new Uint8Array(bytes);
+}
+
 // Inject a synthetic subchunk directly into reader's private caches so we can test
 // getChunkRender() without needing to parse a real .mcworld file.
 function injectSubchunk(
@@ -291,6 +326,53 @@ describe('OfflineWorldReader', () => {
 
       expect(portalMarkers).toHaveLength(1);
       expect(portalMarkers[0].id).toBe(`nether_portal_${chunkX}_${chunkZ}_0`);
+    });
+  });
+
+  describe('banner marker detection', () => {
+    it('detects lowercase minecraft banner ids and keeps exact coordinates', () => {
+      const reader = new OfflineWorldReader();
+      const r = reader as any;
+
+      const chunkX = 12;
+      const chunkZ = -3;
+      const bannerData = buildBannerBlockEntityNBT(
+        'minecraft:standing_banner',
+        201,
+        70,
+        -45,
+        '{"text":"Village Banner"}'
+      );
+
+      r.parsedKeys.set(keyToHex(buildBlockEntityKey(chunkX, chunkZ)), bannerData);
+      r.parsedKeys.set(keyToHex(buildBlockEntityKey(chunkX, chunkZ, 2)), bannerData);
+
+      const markers = reader.getMarkers();
+      const bannerMarkers = markers.filter(m => m.type === 'banner');
+
+      expect(bannerMarkers).toHaveLength(1);
+      expect(bannerMarkers[0]).toMatchObject({
+        id: 'banner_201_70_-45_0',
+        x: 201,
+        y: 70,
+        z: -45,
+        dimension: 0,
+        label: 'Village Banner',
+      });
+    });
+
+    it('creates a marker for unnamed banners with a default label', () => {
+      const reader = new OfflineWorldReader();
+      const r = reader as any;
+
+      const bannerData = buildBannerBlockEntityNBT('minecraft:banner', 8, 64, 8);
+      r.parsedKeys.set(keyToHex(buildBlockEntityKey(0, 0)), bannerData);
+
+      const markers = reader.getMarkers();
+      const bannerMarkers = markers.filter(m => m.type === 'banner');
+
+      expect(bannerMarkers).toHaveLength(1);
+      expect(bannerMarkers[0].label).toBe('Banner');
     });
   });
 });

@@ -888,7 +888,7 @@ export class WorldReader {
     if (tag !== 0x31) return;
 
     const text = value.toString('utf8');
-    if (!text.includes('Banner')) return;
+    if (!text.toLowerCase().includes('banner')) return;
 
     try {
       let offset = 0;
@@ -935,7 +935,7 @@ export class WorldReader {
         }
       }
 
-      if (id === 'Banner' && customName) {
+      if (this.isBannerBlockEntityId(id)) {
         const markerId = `banner_${bx}_${by}_${bz}_${dim}`;
         if (!markers.some(m => m.id === markerId)) {
           markers.push({
@@ -945,12 +945,20 @@ export class WorldReader {
             z: bz,
             dimension: dim,
             type: 'banner',
-            label: customName,
+            label: customName ?? 'Banner',
           });
         }
       }
     } catch {
       // Parse error — ignore
     }
+  }
+
+  private isBannerBlockEntityId(id: string): boolean {
+    const normalized = id.toLowerCase();
+    return normalized === 'banner'
+      || normalized === 'minecraft:banner'
+      || normalized === 'minecraft:standing_banner'
+      || normalized === 'minecraft:wall_banner';
   }
 }
