@@ -6,6 +6,7 @@ import { ViewerConfig, WorldInfo } from '@mcpe-mapper/shared';
 const mockConfig: ViewerConfig = {
   showNetherPortals: true,
   showEndPortals: true,
+  showBanners: true,
   showPlayers: true,
   heightRange: { min: -64, max: 320 },
   dimension: 0,
@@ -87,6 +88,7 @@ describe('ControlsPanel', () => {
     );
     expect(screen.getByText('Nether Portals')).toBeInTheDocument();
     expect(screen.getByText('End Portals')).toBeInTheDocument();
+    expect(screen.getByText('Banners')).toBeInTheDocument();
     expect(screen.getByText('Players')).toBeInTheDocument();
   });
 
@@ -129,6 +131,21 @@ describe('ControlsPanel', () => {
     const checkbox = screen.getByText('Nether Portals').parentElement?.querySelector('input');
     fireEvent.click(checkbox!);
     expect(onChange).toHaveBeenCalledWith({ showNetherPortals: false });
+  });
+
+  it('calls onChange when banner checkbox is toggled', () => {
+    const onChange = vi.fn();
+    render(
+      <ControlsPanel
+        config={mockConfig}
+        features={mockFeatures}
+        worldInfo={mockWorldInfo}
+        onChange={onChange}
+      />
+    );
+    const checkbox = screen.getByLabelText('Banners');
+    fireEvent.click(checkbox!);
+    expect(onChange).toHaveBeenCalledWith({ showBanners: false });
   });
 
   it('renders height range sliders', () => {

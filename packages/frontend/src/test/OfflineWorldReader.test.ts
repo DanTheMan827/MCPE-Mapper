@@ -4,6 +4,9 @@ import { readFile } from 'fs/promises';
 import path from 'path';
 import { fileURLToPath } from 'url';
 
+const THIS_DIR = path.dirname(fileURLToPath(import.meta.url));
+const MCWORLD_TEST_FILE_PATH = path.resolve(THIS_DIR, '../../../../MCPE-Mapper Test.mcworld');
+
 // Helper: build a minimal NBT compound for a palette entry with the given block name.
 // Layout: compound(0x0A) + rootNameLen(0) + string-tag "name"=<blockName> + compound "states"(empty) + end
 function buildPaletteNBT(blockName: string): Uint8Array {
@@ -144,11 +147,9 @@ function injectSubchunk(
 
 describe('OfflineWorldReader', () => {
   describe('real-world portal detection', () => {
-    it('detects exactly one nether and one end portal in each expected dimension from MCPE-Mapper Test.mcworld', async () => {
+    it('detects one nether portal in overworld and nether, and one end portal in overworld and end', async () => {
       const reader = new OfflineWorldReader();
-      const thisDir = path.dirname(fileURLToPath(import.meta.url));
-      const worldPath = path.resolve(thisDir, '../../../../MCPE-Mapper Test.mcworld');
-      const worldData = await readFile(worldPath);
+      const worldData = await readFile(MCWORLD_TEST_FILE_PATH);
       const file = new File([worldData], 'MCPE-Mapper Test.mcworld');
 
       await reader.loadFile(file);

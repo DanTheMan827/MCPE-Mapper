@@ -9,6 +9,7 @@ import { getBlockColor, isTransparent } from '@mcpe-mapper/shared';
  * to extract chunk data.
  */
 export class OfflineWorldReader {
+  private static readonly PORTAL_RECORD_PREFIX = 'portal_record_';
   private zip: JSZip | null = null;
   private dbFiles: Map<string, Uint8Array> = new Map();
   private worldInfo: WorldInfo | null = null;
@@ -960,6 +961,7 @@ export class OfflineWorldReader {
    */
   getMarkers(): MapMarker[] {
     const markers: MapMarker[] = [];
+    const dimsWithPortalRecords = new Set<number>();
 
     // Add spawn/player info from level.dat
     if (this.worldInfo) {
@@ -1015,20 +1017,23 @@ export class OfflineWorldReader {
       }
     }
 
-    // Look for portal blocks and banners in block entity data
+    // Look for 'portals' key containing PortalRecords first
     for (const [keyHex, value] of this.parsedKeys) {
       const key = this.hexToBytes(keyHex);
-
-      // Check for 'portals' key containing PortalRecords
       try {
         const keyStr = new TextDecoder().decode(key);
         if (keyStr === 'portals') {
-          this.extractPortalRecords(value, markers);
-          continue;
+          const recordDims = this.extractPortalRecords(value, markers);
+          recordDims.forEach(dim => dimsWithPortalRecords.add(dim));
         }
       } catch {
         // Not a text key
       }
+    }
+
+    // Look for portal blocks and banners in block entity and subchunk data
+    for (const [keyHex, value] of this.parsedKeys) {
+      const key = this.hexToBytes(keyHex);
 
       if (key.length < 9) continue;
 
@@ -1051,17 +1056,87 @@ export class OfflineWorldReader {
 
       // Tag 49 (0x31) = BlockEntity data
       if (tag === 0x31) {
-        this.extractPortalMarkers(value, kx, kz, dim, markers);
+        this.extractPortalMarkers(value, kx, kz, dim, markers, dimsWithPortalRecords.has(dim));
         this.extractBannerMarkers(value, kx, kz, dim, markers);
       }
 
       // Tag 47 (0x2f) = SubChunkPrefix - scan palette for portal blocks
       if (tag === 0x2f) {
-        this.extractPortalFromSubchunk(value, kx, kz, dim, markers);
+        this.extractPortalFromSubchunk(value, kx, kz, dim, markers, dimsWithPortalRecords.has(dim));
       }
     }
 
-    return markers;
+    return this.consolidatePortalMarkers(markers);
+  }
+
+  private consolidatePortalMarkers(markers: MapMarker[]): MapMarker[] {
+    const nonPortalMarkers = markers.filter(m => m.type !== 'nether_portal' && m.type !== 'end_portal');
+    const portalMarkers = markers.filter(m => m.type === 'nether_portal' || m.type === 'end_portal');
+    const consolidatedPortals: MapMarker[] = [];
+
+    const byTypeAndDim = new Map<string, MapMarker[]>();
+    for (const marker of portalMarkers) {
+      const key = `${marker.type}:${marker.dimension}`;
+      if (!byTypeAndDim.has(key)) byTypeAndDim.set(key, []);
+      byTypeAndDim.get(key)?.push(marker);
+    }
+
+    for (const markersForTypeAndDim of byTypeAndDim.values()) {
+      const markersByChunk = new Map<string, MapMarker>();
+      for (const marker of markersForTypeAndDim) {
+        const chunkX = Math.floor(marker.x / 16);
+        const chunkZ = Math.floor(marker.z / 16);
+        const chunkKey = `${chunkX}:${chunkZ}`;
+        const existing = markersByChunk.get(chunkKey);
+        if (
+          !existing
+          || (
+            !existing.id.startsWith(OfflineWorldReader.PORTAL_RECORD_PREFIX)
+            && marker.id.startsWith(OfflineWorldReader.PORTAL_RECORD_PREFIX)
+          )
+        ) {
+          markersByChunk.set(chunkKey, marker);
+        }
+      }
+
+      const dedupedMarkers = Array.from(markersByChunk.values());
+      const visited = new Set<string>();
+
+      for (const marker of dedupedMarkers) {
+        if (visited.has(marker.id)) continue;
+        const cluster: MapMarker[] = [];
+        const startChunkX = Math.floor(marker.x / 16);
+        const startChunkZ = Math.floor(marker.z / 16);
+        const queue: string[] = [`${startChunkX}:${startChunkZ}`];
+        const queued = new Set<string>(queue);
+        let queueIndex = 0;
+
+        while (queueIndex < queue.length) {
+          const currentChunkKey = queue[queueIndex++];
+          const current = markersByChunk.get(currentChunkKey);
+          if (!current || visited.has(current.id)) continue;
+          visited.add(current.id);
+          cluster.push(current);
+
+          const chunkX = Math.floor(current.x / 16);
+          const chunkZ = Math.floor(current.z / 16);
+          for (let dx = -1; dx <= 1; dx++) {
+            for (let dz = -1; dz <= 1; dz++) {
+              const neighborChunkKey = `${chunkX + dx}:${chunkZ + dz}`;
+              const neighbor = markersByChunk.get(neighborChunkKey);
+              if (!neighbor || visited.has(neighbor.id) || queued.has(neighborChunkKey)) continue;
+              queue.push(neighborChunkKey);
+              queued.add(neighborChunkKey);
+            }
+          }
+        }
+
+        const preferred = cluster.find(m => m.id.startsWith(OfflineWorldReader.PORTAL_RECORD_PREFIX)) ?? cluster[0];
+        consolidatedPortals.push(preferred);
+      }
+    }
+
+    return [...nonPortalMarkers, ...consolidatedPortals];
   }
 
   private parsePlayerNBT(data: Uint8Array): { x: number; y: number; z: number; dimension: number; name?: string } | null {
@@ -1101,11 +1176,18 @@ export class OfflineWorldReader {
     return null;
   }
 
-  private extractPortalMarkers(data: Uint8Array, chunkX: number, chunkZ: number, dimension: number, markers: MapMarker[]): void {
+  private extractPortalMarkers(
+    data: Uint8Array,
+    chunkX: number,
+    chunkZ: number,
+    dimension: number,
+    markers: MapMarker[],
+    skipNether: boolean
+  ): void {
     // Look for nether portal or end portal blocks in block entity data
     const text = this.textDecoder.decode(data);
 
-    if (text.includes('NetherPortal') || text.includes('nether_portal')) {
+    if (!skipNether && (text.includes('NetherPortal') || text.includes('nether_portal'))) {
       const portalId = `nether_portal_${chunkX}_${chunkZ}_${dimension}`;
       if (!markers.some(m => m.id === portalId)) {
         markers.push({
@@ -1136,7 +1218,14 @@ export class OfflineWorldReader {
     }
   }
 
-  private extractPortalFromSubchunk(data: Uint8Array, chunkX: number, chunkZ: number, dimension: number, markers: MapMarker[]): void {
+  private extractPortalFromSubchunk(
+    data: Uint8Array,
+    chunkX: number,
+    chunkZ: number,
+    dimension: number,
+    markers: MapMarker[],
+    skipNether: boolean
+  ): void {
     // Quick text scan of subchunk palette for portal block names
     // Bedrock nether portals use 'minecraft:portal', end portals use 'minecraft:end_portal'
     const text = this.textDecoder.decode(data);
@@ -1149,7 +1238,7 @@ export class OfflineWorldReader {
       text.replace(/minecraft:end_portal/g, '').includes('minecraft:portal')
     );
 
-    if (hasNetherPortal) {
+    if (!skipNether && hasNetherPortal) {
       const portalId = `nether_portal_${chunkX}_${chunkZ}_${dimension}`;
       if (!markers.some(m => m.id === portalId)) {
         markers.push({
@@ -1180,27 +1269,29 @@ export class OfflineWorldReader {
     }
   }
 
-  private extractPortalRecords(data: Uint8Array, markers: MapMarker[]): void {
+  private extractPortalRecords(data: Uint8Array, markers: MapMarker[]): Set<number> {
+    const dimensions = new Set<number>();
     // The 'portals' key contains NBT: { data: { PortalRecords: [ { DimId, TpX, TpY, TpZ, Span, Xa, Za }, ... ] } }
     try {
-      if (data.length < 3 || data[0] !== 10) return;
+      if (data.length < 3 || data[0] !== 10) return dimensions;
       const view = new DataView(data.buffer, data.byteOffset, data.byteLength);
       const result = this.readNBTCompound(view, 0, data);
-      if (!result) return;
+      if (!result) return dimensions;
 
       const dataTag = result.value['data'] as Record<string, unknown> | undefined;
-      if (!dataTag) return;
+      if (!dataTag) return dimensions;
 
       const records = dataTag['PortalRecords'] as Array<Record<string, unknown>> | undefined;
-      if (!records || !Array.isArray(records)) return;
+      if (!records || !Array.isArray(records)) return dimensions;
 
       for (const record of records) {
         const dimId = (record['DimId'] as number) ?? 0;
         const tpX = (record['TpX'] as number) ?? 0;
         const tpY = (record['TpY'] as number) ?? 0;
         const tpZ = (record['TpZ'] as number) ?? 0;
+        dimensions.add(dimId);
 
-        const portalId = `portal_record_${tpX}_${tpY}_${tpZ}_${dimId}`;
+        const portalId = `${OfflineWorldReader.PORTAL_RECORD_PREFIX}${tpX}_${tpY}_${tpZ}_${dimId}`;
         if (!markers.some(m => m.id === portalId)) {
           markers.push({
             id: portalId,
@@ -1216,6 +1307,7 @@ export class OfflineWorldReader {
     } catch {
       // Parse error - skip
     }
+    return dimensions;
   }
 
   private extractBannerMarkers(data: Uint8Array, chunkX: number, chunkZ: number, dimension: number, markers: MapMarker[]): void {

@@ -12,12 +12,14 @@ describe('Shared Types', () => {
     const config: ViewerConfig = {
       showNetherPortals: true,
       showEndPortals: false,
+      showBanners: true,
       showPlayers: true,
       heightRange: { min: -64, max: 320 },
       dimension: 0,
     };
     expect(config.showNetherPortals).toBe(true);
     expect(config.showEndPortals).toBe(false);
+    expect(config.showBanners).toBe(true);
     expect(config.heightRange.min).toBe(-64);
     expect(config.heightRange.max).toBe(320);
   });
