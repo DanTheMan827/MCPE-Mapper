@@ -126,6 +126,14 @@ export const ControlsPanel: React.FC<ControlsPanelProps> = ({
               </label>
             </>
           )}
+          <label>
+            <input
+              type="checkbox"
+              checked={config.showBanners}
+              onChange={(e) => onChange({ showBanners: e.target.checked })}
+            />
+            Banners
+          </label>
           {features.players && (
             <label>
               <input

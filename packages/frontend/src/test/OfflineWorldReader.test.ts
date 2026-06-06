@@ -1,5 +1,11 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { OfflineWorldReader } from '../services/OfflineWorldReader';
+import { readFile } from 'fs/promises';
+import path from 'path';
+import { fileURLToPath } from 'url';
+
+const THIS_DIR = path.dirname(fileURLToPath(import.meta.url));
+const MCWORLD_TEST_FILE_PATH = path.resolve(THIS_DIR, '../../../../MCPE-Mapper Test.mcworld');
 
 // Helper: build a minimal NBT compound for a palette entry with the given block name.
 // Layout: compound(0x0A) + rootNameLen(0) + string-tag "name"=<blockName> + compound "states"(empty) + end
@@ -140,6 +146,26 @@ function injectSubchunk(
 }
 
 describe('OfflineWorldReader', () => {
+  describe('real-world portal detection', () => {
+    it('detects one nether portal in overworld and nether, and one end portal in overworld and end', async () => {
+      const reader = new OfflineWorldReader();
+      const worldData = await readFile(MCWORLD_TEST_FILE_PATH);
+      const file = new File([worldData], 'MCPE-Mapper Test.mcworld');
+
+      await reader.loadFile(file);
+      const markers = reader.getMarkers();
+      const netherPortals = markers.filter(m => m.type === 'nether_portal');
+      const endPortals = markers.filter(m => m.type === 'end_portal');
+
+      expect(netherPortals).toHaveLength(2);
+      expect(endPortals).toHaveLength(2);
+      expect(netherPortals.filter(m => m.dimension === 0)).toHaveLength(1);
+      expect(netherPortals.filter(m => m.dimension === 1)).toHaveLength(1);
+      expect(endPortals.filter(m => m.dimension === 0)).toHaveLength(1);
+      expect(endPortals.filter(m => m.dimension === 2)).toHaveLength(1);
+    });
+  });
+
   describe('parseDB hang prevention', () => {
     let originalSetTimeout: typeof globalThis.setTimeout;
 

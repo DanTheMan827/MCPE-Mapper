@@ -15,6 +15,7 @@ const mockWorldInfo: WorldInfo = {
 const mockConfig: ViewerConfig = {
   showNetherPortals: true,
   showEndPortals: true,
+  showBanners: true,
   showPlayers: true,
   heightRange: { min: -64, max: 320 },
   dimension: 0,

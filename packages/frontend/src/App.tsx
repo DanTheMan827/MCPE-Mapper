@@ -26,6 +26,7 @@ const App: React.FC = () => {
   const [config, setConfig] = useState<ViewerConfig>({
     showNetherPortals: true,
     showEndPortals: true,
+    showBanners: true,
     showPlayers: true,
     heightRange: { min: -64, max: 320 },
     dimension: 0,
@@ -150,6 +151,7 @@ const App: React.FC = () => {
     if (m.dimension !== config.dimension) return false;
     if (m.type === 'nether_portal' && !config.showNetherPortals) return false;
     if (m.type === 'end_portal' && !config.showEndPortals) return false;
+    if (m.type === 'banner' && !config.showBanners) return false;
     if (m.type === 'player' && !config.showPlayers) return false;
     return true;
   });

@@ -54,6 +54,7 @@ export interface HeightRange {
 export interface ViewerConfig {
   showNetherPortals: boolean;
   showEndPortals: boolean;
+  showBanners: boolean;
   showPlayers: boolean;
   heightRange: HeightRange;
   dimension: number;
